@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from "fs";
+import { readConfigFile } from "./config-file.js";
 import { hostname } from "os";
 import { parseProxy } from "./proxy.js";
 
@@ -60,21 +60,7 @@ function parseFloat2(v: string | undefined, def: number): number {
 }
 
 export function loadConfig(path = process.env.CONFIG_FILE || "/etc/telegram-auth.conf"): Config {
-  const raw: Record<string, string> = {};
-
-  if (existsSync(path)) {
-    const lines = readFileSync(path, "utf-8").split("\n");
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
-      const eqIdx = trimmed.indexOf("=");
-      const key   = trimmed.slice(0, eqIdx).trim();
-      let val     = trimmed.slice(eqIdx + 1).trim();
-      val = val.split("#")[0].trim().replace(/^["']|["']$/g, "");
-      raw[key] = val;
-    }
-  }
-
+  const raw: Record<string, string> = readConfigFile(path);
   const g = (k: string) => raw[k] ?? process.env[k] ?? "";
 
   const BOT_TOKEN = g("BOT_TOKEN");

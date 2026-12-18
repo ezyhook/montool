@@ -17,6 +17,7 @@
 #   LABEL         host label for messages/topic  (default: hostname; prompted)
 #   AGENT_SECRET  shared x-auth secret           (prompted; same on master+agents)
 #   PROXY         Telegram proxy URL or 0 for direct access (default: 0)
+#   LOGIN_ALERTS  1 = install journal-based Telegram login alerts (default: 0)
 #   THREAD_ID     use this forum topic instead of creating one
 #   CREATE_TOPIC  1 = auto-create "<label>-<ip>" topic (default), 0 = skip
 #
@@ -188,6 +189,8 @@ BOT_TOKEN=${BOT_TOKEN}
 CHAT_ID=${CHAT_ID}
 PROXY='${PROXY}'
 THREAD_ID=${THREAD_ID}
+SKIP_LIST=("127.0.0.1" "::1")
+LOGIN_GEO=0
 
 lable=${HOST_LABEL}
 ip4=${DETECTED_IP}
@@ -230,6 +233,16 @@ EOF
 else
   log "Using existing config at ${CONFIG_FILE}"
 fi
+
+if [[ -z "${LOGIN_ALERTS:-}" && -t 0 ]]; then
+  read -rp "Send login, logout and failed SSH password alerts to Telegram? [y/N]: " LOGIN_ALERTS
+fi
+LOGIN_ALERTS="${LOGIN_ALERTS:-0}"
+case "${LOGIN_ALERTS,,}" in
+  y|yes|1) CONFIG_FILE="$CONFIG_FILE" BUN_BIN="$BUN_BIN" "$SCRIPT_DIR/setup-login-alerts.sh" ;;
+  n|no|0|"") ;;
+  *) err "Use LOGIN_ALERTS=1 or 0"; exit 1 ;;
+esac
 
 # ── Install dependencies & resolve the start command ──────────────────────────
 cd "$INSTALL_DIR"

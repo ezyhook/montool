@@ -97,8 +97,35 @@ Keep the config private (`chmod 600`).
 The setting covers forum topic creation, polling, button callbacks, messages
 and graphs on leaders and agents. An invalid proxy stops startup. A proxy
 failure does not trigger a direct retry. Agent routing and health checks
-are unaffected. For existing SSH login alerts, rerun `sudo ./setup-login-alerts.sh`
-once to update the notification scripts.
+are unaffected.
+
+## Login alerts
+
+Choose `y` at the login alerts prompt or use `LOGIN_ALERTS=1` during installation.
+The default leaves existing settings alone. For an existing host, run the
+following as root from this checkout, with Node or Bun on PATH.
+
+```bash
+./setup-login-alerts.sh --test   # send one test message without changing the system
+./setup-login-alerts.sh          # install or upgrade the journal listener
+journalctl -u telegram-auth-fail.service -f
+```
+
+The service reads new OpenSSH and local login events from the systemd journal.
+It reports accepted logins, failed authentication and session ends in Russian.
+SSH logouts are matched to logins seen since the watcher started.
+The installer backs up the PAM files if they contain montool's old hook and
+removes only that exact rule. It never installs a PAM hook or restarts SSH.
+
+The watcher uses `BOT_TOKEN`, `CHAT_ID`, `THREAD_ID` and `PROXY` from the host
+config. For an SSH dynamic forward, use `PROXY='socks5h://127.0.0.1:1080'`.
+Use `SKIP_LIST=("127.0.0.1" "::1")` for exact IP exclusions. Optional
+`LOGIN_GEO=1` sends remote IPv4 addresses to ip-api.com over HTTP for location
+details. It is off by default. After editing the config, restart
+`telegram-auth-fail.service`. Delivery failures are logged and do not block
+login. Missed events are not replayed.
+
+Run `./setup-login-alerts.sh --remove` to uninstall this independent service.
 
 ## Scripts
 
@@ -107,7 +134,7 @@ once to update the notification scripts.
 | `install.sh` | Build from the checkout, create config on first run, install the systemd service (`install.sh --remove` to uninstall) |
 | `update.sh` | Rebuild from the checkout and restart the service (run after `git pull`) |
 | `add-agent.sh` | Register an agent in the leader's `DISPATCH_MAP`: `add-agent.sh THREAD_ID URL` |
-| `setup-login-alerts.sh` | Optional SSH login / failed-login Telegram alerts via PAM (`--remove` to uninstall) |
+| `setup-login-alerts.sh` | Optional Telegram login alerts via the systemd journal (`--remove` to uninstall) |
 
 ## /etc/telegram-auth.conf
 

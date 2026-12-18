@@ -1,140 +1,72 @@
 #!/usr/bin/env bash
-# setup-login-alerts.sh — optional SSH login / failed-login Telegram alerts.
-#
-# Reuses BOT_TOKEN / CHAT_ID / THREAD_ID / PROXY from the montool config. This is an
-# add-on and is independent of the monitoring service itself.
-#
-# Install:   ./setup-login-alerts.sh
-# Remove:    ./setup-login-alerts.sh --remove
+# Install a journal reader independent of montool, SSH and PAM.
 set -euo pipefail
 
-CONFIG_FILE="${CONFIG_FILE:-/etc/telegram-auth.conf}"
-NOTIFY_SCRIPT="/usr/local/bin/telegram_login_notify.sh"
-FAILED_SCRIPT="/usr/local/bin/telegram_failed_notify.sh"
-FAILED_SERVICE="/etc/systemd/system/telegram-auth-fail.service"
-PAM_FILES=("/etc/pam.d/sshd" "/etc/pam.d/login")
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG_FILE="$(realpath -m "${CONFIG_FILE:-/etc/telegram-auth.conf}")"
+UNIT=telegram-auth-fail.service
+SERVICE_FILE="/etc/systemd/system/$UNIT"
+ALERT_DIR=/usr/local/lib/montool-login-alerts
 
-log() { echo "[+] $*"; }
-
-remove() {
-  log "Removing login alerts..."
-  systemctl stop telegram-auth-fail.service 2>/dev/null || true
-  systemctl disable telegram-auth-fail.service 2>/dev/null || true
-  rm -f "$NOTIFY_SCRIPT" "$FAILED_SCRIPT" "$FAILED_SERVICE"
-  for f in "${PAM_FILES[@]}"; do
-    [[ -f "$f" ]] && sed -i "\#session optional pam_exec.so ${NOTIFY_SCRIPT}#d" "$f"
+# Only remove the exact rule installed by the old setup script.
+remove_old_hook() {
+  local file rule='session optional pam_exec.so /usr/local/bin/telegram_login_notify.sh'
+  for file in /etc/pam.d/sshd /etc/pam.d/login; do
+    if [[ -f "$file" ]] && grep -Fxq "$rule" "$file"; then
+      cp -pL "$file" "$file.montool-backup-$(date +%s)"
+      sed -i --follow-symlinks '\|^session optional pam_exec\.so /usr/local/bin/telegram_login_notify\.sh$|d' "$file"
+      echo "[+] Removed legacy montool hook from $file (backup saved)"
+    fi
   done
-  systemctl daemon-reload
-  systemctl reset-failed 2>/dev/null || true
-  log "Login alerts removed."
 }
 
-[[ "${1:-}" == "--remove" ]] && { remove; exit 0; }
-[[ -f "$CONFIG_FILE" ]] || { echo "[!] ${CONFIG_FILE} not found — run install.sh first" >&2; exit 1; }
-
-source "$(dirname "${BASH_SOURCE[0]}")/telegram-curl.sh"
-
-# ── Successful login notification ─────────────────────────────────────────────
-cat > "$NOTIFY_SCRIPT" <<EOF
-#!/bin/bash
-source ${CONFIG_FILE}
-$(declare -f telegram_curl)
-
-HOSTNAME=\$(hostname)
-USER=\$PAM_USER
-REMOTE_IP=\${PAM_RHOST:-}
-case "\${PAM_TYPE}" in
-  open_session) status='LOGIN';;
-  close_session) status='LOGOUT';;
-  *) status="\$PAM_TYPE";;
+case "${1:-}" in
+  --remove)
+    remove_old_hook
+    systemctl disable --now "$UNIT" || true
+    rm -f "$SERVICE_FILE" "$ALERT_DIR"/{login-alerts.js,config-file.js,proxy.js,telegram-curl.sh,package.json}
+    rmdir "$ALERT_DIR" 2>/dev/null || true
+    systemctl daemon-reload
+    echo "[+] Login alerts removed."
+    exit 0 ;;
+  --test|"") ;;
+  *) echo "Usage: $0 [--test|--remove]" >&2; exit 1 ;;
 esac
 
-[[ "\${SKIP_LIST[@]:-}" =~ "\$REMOTE_IP" ]] && exit 0
-
-if [ -z "\$REMOTE_IP" ]; then
-    REMOTE_IP=\$(who | grep "\$USER" | awk '{print \$5}' | tr -d '()')
-fi
-[ -z "\$REMOTE_IP" ] && REMOTE_IP="local"
-
-if [[ "\$REMOTE_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\$ && "\$REMOTE_IP" != "127.0.0.1" ]]; then
-    GEO_JSON=\$(curl -s "http://ip-api.com/json/\$REMOTE_IP?fields=country,regionName,city,org,as")
-    COUNTRY=\$(echo "\$GEO_JSON" | grep -oP '"country":"\K[^"]+')
-    REGION=\$(echo "\$GEO_JSON" | grep -oP '"regionName":"\K[^"]+')
-    CITY=\$(echo "\$GEO_JSON" | grep -oP '"city":"\K[^"]+')
-    ORG=\$(echo "\$GEO_JSON" | grep -oP '"org":"\K[^"]+')
-    AS=\$(echo "\$GEO_JSON" | grep -oP '"as":"\K[^"]+')
-    GEO="🌐 \$COUNTRY, \$REGION, \$CITY, \$ORG, \$AS"
-else
-    GEO="🌐 local / private network"
-fi
-
-DATE=\$(date '+%Y-%m-%d %H:%M:%S')
-MESSAGE="🔐 *\$status ON \$HOSTNAME*%0AUser: *\$USER*%0AIP: \\\`\$REMOTE_IP\\\`%0A\$GEO%0ADate: \$DATE"
-
-telegram_curl -s -X POST https://api.telegram.org/bot\$BOT_TOKEN/sendMessage \\
-    -d message_thread_id="\$THREAD_ID" \\
-    -d chat_id="\$CHAT_ID" \\
-    -d text="\$MESSAGE" \\
-    -d parse_mode="Markdown"
-EOF
-chmod +x "$NOTIFY_SCRIPT"
-log "Login notification script created."
-
-for PAM_FILE in "${PAM_FILES[@]}"; do
-  [[ -f "$PAM_FILE" ]] || continue
-  if ! grep -q "$NOTIFY_SCRIPT" "$PAM_FILE"; then
-    echo "session optional pam_exec.so $NOTIFY_SCRIPT" >> "$PAM_FILE"
-    log "Added to $PAM_FILE"
-  fi
+for cmd in curl journalctl; do
+  command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }
 done
-
-# ── Failed login notification ─────────────────────────────────────────────────
-cat > "$FAILED_SCRIPT" <<EOF
-#!/bin/bash
-source ${CONFIG_FILE}
-$(declare -f telegram_curl)
-
-LINE=\$1
-DATE=\$(date '+%Y-%m-%d %H:%M:%S')
-REMOTE_IP=\$(echo "\$LINE" | grep -oP 'from \K[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+')
-
-if [[ "\$REMOTE_IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\$ ]]; then
-    GEO_JSON=\$(curl -s "http://ip-api.com/json/\$REMOTE_IP?fields=country,regionName,city,org,as")
-    COUNTRY=\$(echo "\$GEO_JSON" | grep -oP '"country":"\K[^"]+')
-    REGION=\$(echo "\$GEO_JSON" | grep -oP '"regionName":"\K[^"]+')
-    CITY=\$(echo "\$GEO_JSON" | grep -oP '"city":"\K[^"]+')
-    ORG=\$(echo "\$GEO_JSON" | grep -oP '"org":"\K[^"]+')
-    AS=\$(echo "\$GEO_JSON" | grep -oP '"as":"\K[^"]+')
-    GEO="🌐 \$COUNTRY, \$REGION, \$CITY, \$ORG, \$AS"
-else
-    GEO="🌐 unknown"
+JS_BIN="$(command -v node || command -v bun || true)"
+if [[ -z "$JS_BIN" && -x "${BUN_BIN:-$HOME/.bun/bin/bun}" ]]; then JS_BIN="${BUN_BIN:-$HOME/.bun/bin/bun}"; fi
+[[ -x "$JS_BIN" ]] || { echo "Node.js or Bun required" >&2; exit 1; }
+export CONFIG_FILE
+if [[ "${1:-}" == --test ]]; then
+  exec "$JS_BIN" "$SCRIPT_DIR/login-alerts.js" --test
 fi
+"$JS_BIN" "$SCRIPT_DIR/login-alerts.js" --check
 
-MESSAGE="🚫 *FAILED LOGIN ATTEMPT*%0A\$LINE%0A\$GEO%0ADate: \$DATE"
+install -d -m 755 "$ALERT_DIR"
+install -m 644 "$SCRIPT_DIR"/{login-alerts.js,config-file.js,proxy.js,telegram-curl.sh} "$ALERT_DIR/"
+printf '%s\n' '{"type":"module"}' > "$ALERT_DIR/package.json"
+remove_old_hook
 
-telegram_curl -s -X POST https://api.telegram.org/bot\$BOT_TOKEN/sendMessage \\
-    -d message_thread_id="\$THREAD_ID" \\
-    -d chat_id="\$CHAT_ID" \\
-    -d text="\$MESSAGE" \\
-    -d parse_mode="Markdown"
-EOF
-chmod +x "$FAILED_SCRIPT"
-log "Failed-login notification script created."
-
-cat > "$FAILED_SERVICE" <<EOF
+cat > "$SERVICE_FILE" <<UNIT
 [Unit]
-Description=Telegram notifications on failed SSH login attempts
-After=network.target
+Description=Montool Telegram login alerts from the system journal
+After=network-online.target ssh-socks-proxy.service
 
 [Service]
-ExecStart=/bin/bash -c 'journalctl -f -u ssh -n0 | grep --line-buffered "Failed password" | while read line; do ${FAILED_SCRIPT} "\$line"; done'
+Environment="CONFIG_FILE=${CONFIG_FILE//%/%%}"
+ExecStart="${JS_BIN//%/%%}" "$ALERT_DIR/login-alerts.js"
 Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target
-EOF
-
+UNIT
 systemctl daemon-reload
-systemctl enable telegram-auth-fail.service >/dev/null 2>&1 || true
-systemctl restart telegram-auth-fail.service
-log "Login alerts installed."
+systemctl enable "$UNIT"
+systemctl restart "$UNIT"
+echo "[+] Login alerts installed. Check delivery with ./setup-login-alerts.sh --test"
