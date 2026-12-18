@@ -42,7 +42,8 @@ service:
 sudo ./install.sh
 
 # or non-interactive
-sudo BOT_TOKEN=123:abc CHAT_ID=-1001234567890 ROLE=master ./install.sh
+sudo BOT_TOKEN=123:abc CHAT_ID=-1001234567890 ROLE=master \
+  AGENT_SECRET="$AGENT_SECRET" PROXY=0 ./install.sh
 ```
 
 On first run the installer prompts for a **host label** (default: hostname) and
@@ -72,6 +73,33 @@ sensible defaults. There are three ways to provide a config:
 
 If both `BOT_TOKEN` and `CHAT_ID` are missing the app exits with a clear error.
 
+## Telegram proxy
+
+On a fresh install, enter the proxy URL at the hidden `PROXY` prompt or supply
+`PROXY` through the environment. Press Enter or use `0` for direct access.
+Existing configs are preserved. To change the setting, edit
+`/etc/telegram-auth.conf` on each host and restart with `sudo systemctl restart montool`.
+Choose one line:
+
+```ini
+PROXY=0
+PROXY='http://127.0.0.1:8080'
+PROXY='https://user:p%40ss@proxy.example.com:8443'
+PROXY='socks5://user:password@proxy.example.com:1080'
+```
+
+Include the port. A bare `host:port` defaults to HTTP. Both `socks5://` and
+`socks5h://` resolve Telegram's hostname on the proxy. Percent-encode special
+characters in the username and password (e.g. `@` → `%40`, `#` → `%23`, `%` → `%25`).
+Use HTTPS for public proxies to encrypt proxy credentials in transit.
+Keep the config private (`chmod 600`).
+
+The setting covers forum topic creation, polling, button callbacks, messages
+and graphs on leaders and agents. An invalid proxy stops startup. A proxy
+failure does not trigger a direct retry. Agent routing and health checks
+are unaffected. For existing SSH login alerts, rerun `sudo ./setup-login-alerts.sh`
+once to update the notification scripts.
+
 ## Scripts
 
 | Script | Purpose |
@@ -87,6 +115,7 @@ If both `BOT_TOKEN` and `CHAT_ID` are missing the app exits with a clear error.
 BOT_TOKEN=1234567890:AAxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 CHAT_ID=-1001234567890
 THREAD_ID=42
+PROXY=0
 
 # Host label and public IP (used in messages)
 lable=my-server
@@ -128,6 +157,7 @@ HEALTH_TIMEOUT=5
 | Package | Purpose |
 |---|---|
 | `grammy` | Telegram Bot API |
+| `undici`, `socks` | Telegram HTTP(S) and SOCKS5 proxy support |
 | `classic-level` | LevelDB (metrics and traffic storage) |
 | `sharp` | SVG → PNG rendering (graphs are built as plain SVG, no native deps) |
 

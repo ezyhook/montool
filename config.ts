@@ -1,8 +1,10 @@
 import { readFileSync, existsSync } from "fs";
 import { hostname } from "os";
+import { parseProxy } from "./proxy.js";
 
 export interface Config {
   BOT_TOKEN: string;
+  PROXY: string | null;
   CHAT_ID: number;
   THREAD_ID: number | null;
   HOST_NAME: string;
@@ -93,6 +95,7 @@ export function loadConfig(path = process.env.CONFIG_FILE || "/etc/telegram-auth
 
   return {
     BOT_TOKEN,
+    PROXY: parseProxy(g("PROXY")),
     CHAT_ID,
     THREAD_ID,
     HOST_NAME: g("lable") || hostname(),

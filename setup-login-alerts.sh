@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # setup-login-alerts.sh — optional SSH login / failed-login Telegram alerts.
 #
-# Reuses BOT_TOKEN / CHAT_ID / THREAD_ID from the montool config. This is an
+# Reuses BOT_TOKEN / CHAT_ID / THREAD_ID / PROXY from the montool config. This is an
 # add-on and is independent of the monitoring service itself.
 #
 # Install:   ./setup-login-alerts.sh
@@ -32,10 +32,13 @@ remove() {
 [[ "${1:-}" == "--remove" ]] && { remove; exit 0; }
 [[ -f "$CONFIG_FILE" ]] || { echo "[!] ${CONFIG_FILE} not found — run install.sh first" >&2; exit 1; }
 
+source "$(dirname "${BASH_SOURCE[0]}")/telegram-curl.sh"
+
 # ── Successful login notification ─────────────────────────────────────────────
 cat > "$NOTIFY_SCRIPT" <<EOF
 #!/bin/bash
 source ${CONFIG_FILE}
+$(declare -f telegram_curl)
 
 HOSTNAME=\$(hostname)
 USER=\$PAM_USER
@@ -68,7 +71,7 @@ fi
 DATE=\$(date '+%Y-%m-%d %H:%M:%S')
 MESSAGE="🔐 *\$status ON \$HOSTNAME*%0AUser: *\$USER*%0AIP: \\\`\$REMOTE_IP\\\`%0A\$GEO%0ADate: \$DATE"
 
-curl -s -X POST https://api.telegram.org/bot\$BOT_TOKEN/sendMessage \\
+telegram_curl -s -X POST https://api.telegram.org/bot\$BOT_TOKEN/sendMessage \\
     -d message_thread_id="\$THREAD_ID" \\
     -d chat_id="\$CHAT_ID" \\
     -d text="\$MESSAGE" \\
@@ -89,6 +92,7 @@ done
 cat > "$FAILED_SCRIPT" <<EOF
 #!/bin/bash
 source ${CONFIG_FILE}
+$(declare -f telegram_curl)
 
 LINE=\$1
 DATE=\$(date '+%Y-%m-%d %H:%M:%S')
@@ -108,7 +112,7 @@ fi
 
 MESSAGE="🚫 *FAILED LOGIN ATTEMPT*%0A\$LINE%0A\$GEO%0ADate: \$DATE"
 
-curl -s -X POST https://api.telegram.org/bot\$BOT_TOKEN/sendMessage \\
+telegram_curl -s -X POST https://api.telegram.org/bot\$BOT_TOKEN/sendMessage \\
     -d message_thread_id="\$THREAD_ID" \\
     -d chat_id="\$CHAT_ID" \\
     -d text="\$MESSAGE" \\

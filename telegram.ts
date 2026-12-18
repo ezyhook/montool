@@ -1,6 +1,9 @@
+import { createTelegramFetch } from "./telegram-fetch";
 import { sleep } from "./runtime";
 import { InlineKeyboard, Keyboard } from "grammy";
 import { cfg } from "./config";
+
+export const telegramFetch = createTelegramFetch(cfg().PROXY);
 
 // ── Rate limiter (1.2 s between sends) ───────────────────────────────────────
 let _lastSend = 0;
@@ -19,7 +22,7 @@ async function tgCall(method: string, body: Record<string, unknown>): Promise<an
   while (true) {
     await throttle();
     try {
-      const resp = await fetch(url, {
+      const resp = await telegramFetch(url, {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
         body:    JSON.stringify(body),
@@ -74,7 +77,7 @@ export async function sendImage(buf: Buffer, caption: string): Promise<void> {
 
   await throttle();
   try {
-    const resp = await fetch(
+    const resp = await telegramFetch(
       `https://api.telegram.org/bot${c.BOT_TOKEN}/sendPhoto`,
       { method: "POST", body: form, signal: AbortSignal.timeout(30_000) }
     );

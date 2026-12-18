@@ -9,7 +9,7 @@ import { startDdosLoop } from "./ddos";
 import { startHealthcheckLoop } from "./healthcheck";
 import { handleCommand } from "./handler";
 import { initOomMarker } from "./monitor";
-import { sendText, sendTextWithInlineKeyboard, setBotCommands, BOT_COMMANDS } from "./telegram";
+import { telegramFetch, sendText, sendTextWithInlineKeyboard, setBotCommands, BOT_COMMANDS } from "./telegram";
 
 const cfg = loadCfg();
 
@@ -17,7 +17,7 @@ const cfg = loadCfg();
 let bot: Bot | null = null;
 
 if (cfg.ENABLE_POLLING) {
-  bot = new Bot(cfg.BOT_TOKEN);
+  bot = new Bot(cfg.BOT_TOKEN, cfg.PROXY ? { client: { fetch: telegramFetch } } : {});
 
   // Don't let an error thrown inside a handler crash the process.
   bot.catch((err) => console.error("[bot] handler error:", (err as any)?.error ?? err));
