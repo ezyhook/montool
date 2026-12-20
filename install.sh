@@ -191,6 +191,12 @@ PROXY='${PROXY}'
 THREAD_ID=${THREAD_ID}
 SKIP_LIST=("127.0.0.1" "::1")
 LOGIN_GEO=0
+# Timeouts and retry interval in seconds. Retries are additional attempts.
+LOGIN_GEO_TIMEOUT=2
+LOGIN_TG_CONNECT_TIMEOUT=4
+LOGIN_TG_TIMEOUT=10
+LOGIN_TG_RETRIES=3
+LOGIN_TG_RETRY_INTERVAL=5
 
 lable=${HOST_LABEL}
 ip4=${DETECTED_IP}

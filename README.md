@@ -121,9 +121,28 @@ The watcher uses `BOT_TOKEN`, `CHAT_ID`, `THREAD_ID` and `PROXY` from the host
 config. For an SSH dynamic forward, use `PROXY='socks5h://127.0.0.1:1080'`.
 Use `SKIP_LIST=("127.0.0.1" "::1")` for exact IP exclusions. Optional
 `LOGIN_GEO=1` sends remote IPv4 addresses to ip-api.com over HTTP for location
-details. It is off by default. After editing the config, restart
-`telegram-auth-fail.service`. Delivery failures are logged and do not block
-login. Missed events are not replayed.
+details. It is off by default. A failed lookup still sends the alert without
+the location.
+
+The following defaults also apply to existing configs. Times are in seconds.
+
+| Setting | Default | Meaning |
+|---|---:|---|
+| `LOGIN_GEO_TIMEOUT` | 2 | Maximum wait for a location lookup |
+| `LOGIN_TG_CONNECT_TIMEOUT` | 4 | Maximum time to establish the connection |
+| `LOGIN_TG_TIMEOUT` | 10 | Total per attempt, including the connection |
+| `LOGIN_TG_RETRIES` | 3 | Extra attempts after the first send, 0 disables retries |
+| `LOGIN_TG_RETRY_INTERVAL` | 5 | Minimum delay between attempts |
+
+Timeouts accept integers from 1 to 300, retries from 0 to 10 and the delay
+from 0 to 3600. The watcher and `--test` retry transient network failures,
+HTTP 408, 429 and 5xx. They respect Telegram's `retry_after` and keep using
+the same proxy. A timeout after Telegram accepted the message may cause a
+duplicate. Retries delay subsequent alerts but never block SSH. The watcher
+logs failures and does not replay missed events after a restart.
+
+After upgrading the checkout, rerun `./setup-login-alerts.sh` to replace the
+installed listener. For config-only changes, restart `telegram-auth-fail.service`.
 
 Run `./setup-login-alerts.sh --remove` to uninstall this independent service.
 
